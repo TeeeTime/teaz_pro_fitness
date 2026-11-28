@@ -59,6 +59,18 @@ function description(index: number): string {
 }
 
 const active = ref<number | null>(null)
+
+/*
+ * A tap is pointerenter (shows it) immediately followed by pointerleave on
+ * release (hides it again) — the tooltip would flash and vanish right as a
+ * finger lifts, before there's time to read it. A click, which fires after
+ * that pointerleave, re-shows it and pins it open until the same or another
+ * bar is tapped again. Doesn't affect mouse use: hover already shows it, and
+ * clicking one simply pins what's already showing.
+ */
+function toggle(index: number): void {
+  active.value = active.value === index ? null : index
+}
 </script>
 
 <template>
@@ -81,6 +93,7 @@ const active = ref<number | null>(null)
           @pointerenter="active = i"
           @focus="active = i"
           @blur="active = null"
+          @click="toggle(i)"
         >
           <div class="chart__bar" :style="{ height: percent(week.distanceKm) }" />
           <span v-if="isCurrent(i) && active === null" class="chart__value" :style="{ bottom: percent(week.distanceKm) }">
