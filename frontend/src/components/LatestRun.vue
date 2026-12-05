@@ -17,19 +17,19 @@ defineProps<{ run: Run | null }>()
 
     <dl class="latest__stats">
       <div>
-        <dt class="label">Time</dt>
+        <dt class="section-label">Time</dt>
         <dd>{{ duration(run.movingTimeSeconds) }}</dd>
       </div>
       <div>
-        <dt class="label">Pace</dt>
+        <dt class="section-label">Pace</dt>
         <dd>{{ pace(run.paceSecondsPerKm) }}</dd>
       </div>
       <div v-if="run.elevationGainMeters !== null">
-        <dt class="label">Elevation</dt>
+        <dt class="section-label">Elevation</dt>
         <dd>{{ Math.round(run.elevationGainMeters) }} m</dd>
       </div>
       <div v-if="run.averageHeartrate !== null">
-        <dt class="label">Heart rate</dt>
+        <dt class="section-label">Heart rate</dt>
         <dd>{{ Math.round(run.averageHeartrate) }} bpm</dd>
       </div>
     </dl>

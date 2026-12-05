@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Icon } from '@teeetime/teaz-pro-ui'
+import { Icon, SegmentedControl } from '@teeetime/teaz-pro-ui'
 import ConnectStrava from '@/components/ConnectStrava.vue'
 import LatestRun from '@/components/LatestRun.vue'
 import RunList from '@/components/RunList.vue'
@@ -148,19 +148,19 @@ onBeforeUnmount(() => clearInterval(timer))
         <div class="fitness__actions">
           <template v-if="confirmingDisconnect">
             <span class="fitness__confirm">Removes your runs here and revokes access.</span>
-            <button type="button" class="button" :disabled="busy" @click="disconnect">
-              <Icon name="unlink" class="button__icon" />
+            <button type="button" class="btn" :disabled="busy" @click="disconnect">
+              <Icon name="unlink" />
               Disconnect
             </button>
-            <button type="button" class="button" :disabled="busy" @click="confirmingDisconnect = false">Cancel</button>
+            <button type="button" class="btn" :disabled="busy" @click="confirmingDisconnect = false">Cancel</button>
           </template>
           <template v-else>
-            <button type="button" class="button button--primary" :disabled="busy" @click="syncNow">
-              <Icon name="refresh" class="button__icon" :class="{ 'button__icon--spinning': busy }" />
+            <button type="button" class="btn btn--primary" :disabled="busy" @click="syncNow">
+              <Icon name="refresh" :class="{ 'icon--spin': busy }" />
               {{ busy ? 'Syncing…' : 'Sync now' }}
             </button>
-            <button type="button" class="button" :disabled="busy" @click="confirmingDisconnect = true">
-              <Icon name="unlink" class="button__icon" />
+            <button type="button" class="btn" :disabled="busy" @click="confirmingDisconnect = true">
+              <Icon name="unlink" />
               Disconnect Strava
             </button>
           </template>
@@ -174,26 +174,18 @@ onBeforeUnmount(() => clearInterval(timer))
 
       <div class="fitness__overview">
         <section class="card">
-          <h2 class="label">Latest run</h2>
+          <h2 class="section-label">Latest run</h2>
           <LatestRun :run="runs?.runs[0] ?? null" />
         </section>
 
         <section class="card">
           <div class="card__head">
-            <h2 class="label">Weekly distance, km</h2>
-            <div class="segmented" role="group" aria-label="Weeks shown">
-              <button
-                v-for="option in [12, 26, 52]"
-                :key="option"
-                type="button"
-                class="segmented__option"
-                :class="{ 'segmented__option--active': weeks === option }"
-                :aria-pressed="weeks === option"
-                @click="weeks = option"
-              >
-                {{ option }} wk
-              </button>
-            </div>
+            <h2 class="section-label">Weekly distance, km</h2>
+            <SegmentedControl
+              v-model="weeks"
+              label="Weeks shown"
+              :options="[12, 26, 52].map((n) => ({ value: n, label: `${n} wk` }))"
+            />
           </div>
           <WeeklyChart v-if="weekly" :weekly="weekly" :loading="loadingWeeks" />
         </section>
@@ -271,40 +263,6 @@ onBeforeUnmount(() => clearInterval(timer))
   gap: 8px;
 }
 
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.segmented__option {
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.segmented__option + .segmented__option {
-  border-left: 1px solid var(--color-border);
-}
-
-.segmented__option:hover {
-  background-color: var(--color-surface-hover);
-}
-
-.segmented__option:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-
-.segmented__option--active {
-  font-weight: 600;
-  color: var(--color-text-primary);
-  background-color: var(--color-surface-active);
-}
 
 .fitness__recent {
   margin-top: 32px;

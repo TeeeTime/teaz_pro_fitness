@@ -23,7 +23,7 @@ defineEmits<{ connect: [] }>()
     <p v-if="sample" class="connect__text">
       No Strava app is configured on this backend, so connecting uses made-up sample runs.
     </p>
-    <button type="button" class="button button--primary" :disabled="busy" @click="$emit('connect')">
+    <button type="button" class="btn btn--primary" :disabled="busy" @click="$emit('connect')">
       Connect with Strava
     </button>
   </section>
