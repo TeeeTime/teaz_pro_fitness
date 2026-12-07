@@ -32,7 +32,7 @@ class SampleStravaApiTests {
 		assertThat(first).isEqualTo(sample.activities("t", from, 1, StravaApi.MAX_PER_PAGE));
 		assertThat(first).hasSizeBetween(25, 40);
 		assertThat(first).allMatch(a -> !a.startTime().isBefore(from) && a.startTime().isBefore(clock.instant()));
-		assertThat(first).extracting(StravaApi.Activity::sportType).contains("Run", "TrailRun");
+		assertThat(first).extracting(StravaApi.Activity::sportType).contains("Run", "TrailRun", "RockClimbing");
 
 		// Paging: page 2 continues where page 1 of size 10 ended.
 		List<StravaApi.Activity> page2 = sample.activities("t", from, 2, 10);

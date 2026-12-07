@@ -24,19 +24,19 @@ class SecurityConfigTests {
 	@Test
 	void rejectsRequestWithoutToken() throws Exception {
 		mvc.perform(get("/api/strava/connection")).andExpect(status().isUnauthorized());
-		mvc.perform(get("/api/runs/latest")).andExpect(status().isUnauthorized());
-		mvc.perform(get("/api/runs/weekly")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/activities/running/latest")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/activities/running/weekly")).andExpect(status().isUnauthorized());
 	}
 
 	@Test
 	void anyLoggedInUserMayUseIt() throws Exception {
 		mvc.perform(get("/api/strava/connection").with(jwt())).andExpect(status().isOk());
-		mvc.perform(get("/api/runs").with(jwt())).andExpect(status().isOk());
+		mvc.perform(get("/api/activities").with(jwt())).andExpect(status().isOk());
 	}
 
 	@Test
 	void onlyTileEndpointsAreSharedCrossOrigin() throws Exception {
-		for (String path : new String[] {"/api/runs/latest", "/api/runs/weekly"}) {
+		for (String path : new String[] {"/api/activities/running/latest", "/api/activities/running/weekly"}) {
 			mvc.perform(options(path)
 					.header("Origin", "https://portal.teaz.pro")
 					.header("Access-Control-Request-Method", "GET")
@@ -45,11 +45,11 @@ class SecurityConfigTests {
 				.andExpect(header().string("Access-Control-Allow-Origin", "https://portal.teaz.pro"));
 		}
 
-		mvc.perform(options("/api/runs")
+		mvc.perform(options("/api/activities")
 				.header("Origin", "https://portal.teaz.pro")
 				.header("Access-Control-Request-Method", "GET"))
 			.andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
-		mvc.perform(options("/api/runs/latest")
+		mvc.perform(options("/api/activities/running/latest")
 				.header("Origin", "https://evil.example")
 				.header("Access-Control-Request-Method", "GET"))
 			.andExpect(header().doesNotExist("Access-Control-Allow-Origin"));

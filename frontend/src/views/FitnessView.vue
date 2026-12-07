@@ -2,21 +2,25 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Icon, SegmentedControl } from '@teeetime/teaz-pro-ui'
 import ConnectStrava from '@/components/ConnectStrava.vue'
-import LatestRun from '@/components/LatestRun.vue'
-import RunList from '@/components/RunList.vue'
+import LatestActivity from '@/components/LatestActivity.vue'
+import ActivityList from '@/components/ActivityList.vue'
 import WeeklyChart from '@/components/WeeklyChart.vue'
 import { api, ApiError, errorMessage } from '@/api'
 import { clock, dayTime } from '@/format'
+import { loadSports } from '@/sports'
 import { takeStravaCallback } from '@/stravaCallback'
-import type { RunList as RunListResponse, StravaStatus, WeeklyDistance } from '@/types'
+import type { ActivityList as ActivityListResponse, SportFamily, StravaStatus, WeeklyTotals } from '@/types'
 
 // The backend syncs every 15 minutes; checking a few times in between is plenty.
 const REFRESH_MS = 5 * 60_000
-const RECENT_RUNS = 20
+const RECENT_ACTIVITIES = 20
 
 const status = ref<StravaStatus | null>(null)
-const runs = ref<RunListResponse | null>(null)
-const weekly = ref<WeeklyDistance | null>(null)
+const activities = ref<ActivityListResponse | null>(null)
+const weekly = ref<WeeklyTotals | null>(null)
+const sports = ref<SportFamily[]>([])
+/** "all" or a SportFamily id, e.g. "running". */
+const sport = ref<string>('all')
 const weeks = ref(12)
 const loadingWeeks = ref(false)
 const busy = ref(false)
@@ -27,6 +31,11 @@ const error = ref<string | null>(null)
 const loadError = ref<string | null>(null)
 const info = ref<string | null>(null)
 
+/** The current sport filter's path segment, e.g. "/running", or "" for all sports. */
+function scopePath(): string {
+  return sport.value === 'all' ? '' : `/${sport.value}`
+}
+
 /** Hands what Strava sent back (see stravaCallback.ts) to the backend. */
 async function finishStravaCallback() {
   const params = takeStravaCallback()
@@ -36,7 +45,7 @@ async function finishStravaCallback() {
     return
   }
   busy.value = true
-  info.value = 'Fetching your runs from Strava…'
+  info.value = 'Fetching your activity from Strava…'
   try {
     status.value = await api.post<StravaStatus>('/api/strava/callback', {
       code: params.get('code'),
@@ -54,7 +63,7 @@ async function finishStravaCallback() {
 async function loadWeekly() {
   loadingWeeks.value = true
   try {
-    weekly.value = await api.get<WeeklyDistance>(`/api/runs/weekly?weeks=${weeks.value}`)
+    weekly.value = await api.get<WeeklyTotals>(`/api/activities${scopePath()}/weekly?weeks=${weeks.value}`)
   } finally {
     loadingWeeks.value = false
   }
@@ -64,10 +73,13 @@ async function refresh() {
   try {
     status.value = await api.get<StravaStatus>('/api/strava/connection')
     if (status.value.connected) {
-      const [list] = await Promise.all([api.get<RunListResponse>(`/api/runs?limit=${RECENT_RUNS}`), loadWeekly()])
-      runs.value = list
+      const [list] = await Promise.all([
+        api.get<ActivityListResponse>(`/api/activities${scopePath()}?limit=${RECENT_ACTIVITIES}`),
+        loadWeekly(),
+      ])
+      activities.value = list
     } else {
-      runs.value = null
+      activities.value = null
       weekly.value = null
     }
     loadError.value = null
@@ -117,9 +129,11 @@ async function disconnect() {
 }
 
 watch(weeks, () => loadWeekly().catch((e) => (error.value = errorMessage(e))))
+watch(sport, () => refresh().catch((e) => (error.value = errorMessage(e))))
 
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
+  sports.value = await loadSports()
   await finishStravaCallback()
   await refresh()
   timer = setInterval(refresh, REFRESH_MS)
@@ -138,7 +152,7 @@ onBeforeUnmount(() => clearInterval(timer))
     <template v-else-if="status">
       <header class="fitness__head">
         <div>
-          <h1 class="view__title">Your runs</h1>
+          <h1 class="view__title">Your activity</h1>
           <p class="fitness__status">
             Strava<template v-if="status.athleteName">: {{ status.athleteName }}</template>
             <template v-if="status.sample"> (sample data)</template>
@@ -147,7 +161,7 @@ onBeforeUnmount(() => clearInterval(timer))
         </div>
         <div class="fitness__actions">
           <template v-if="confirmingDisconnect">
-            <span class="fitness__confirm">Removes your runs here and revokes access.</span>
+            <span class="fitness__confirm">Removes your activity here and revokes access.</span>
             <button type="button" class="btn" :disabled="busy" @click="disconnect">
               <Icon name="unlink" />
               Disconnect
@@ -169,18 +183,26 @@ onBeforeUnmount(() => clearInterval(timer))
 
       <p v-if="status.syncError" class="notice notice--error" role="alert">
         Last sync failed: {{ status.syncError }}
-        <template v-if="status.syncedAt"> Showing runs as of {{ clock(status.syncedAt) }}.</template>
+        <template v-if="status.syncedAt"> Showing activity as of {{ clock(status.syncedAt) }}.</template>
       </p>
+
+      <SegmentedControl
+        v-if="sports.length"
+        v-model="sport"
+        label="Sport"
+        class="fitness__sport-filter"
+        :options="[{ value: 'all', label: 'All' }, ...sports.map((f) => ({ value: f.id, label: f.label }))]"
+      />
 
       <div class="fitness__overview">
         <section class="card">
-          <h2 class="section-label">Latest run</h2>
-          <LatestRun :run="runs?.runs[0] ?? null" />
+          <h2 class="section-label">Latest activity</h2>
+          <LatestActivity :activity="activities?.activities[0] ?? null" :sports="sports" />
         </section>
 
         <section class="card">
           <div class="card__head">
-            <h2 class="section-label">Weekly distance, km</h2>
+            <h2 class="section-label">Weekly totals</h2>
             <SegmentedControl
               v-model="weeks"
               label="Weeks shown"
@@ -192,11 +214,11 @@ onBeforeUnmount(() => clearInterval(timer))
       </div>
 
       <section class="fitness__recent">
-        <h2 class="fitness__subtitle">Recent runs</h2>
-        <RunList v-if="runs" :runs="runs.runs" />
+        <h2 class="fitness__subtitle">Recent activity</h2>
+        <ActivityList v-if="activities" :activities="activities.activities" :sports="sports" :sport="sport" />
       </section>
 
-      <p class="fitness__attribution">{{ runs?.attribution ?? 'Powered by Strava' }}</p>
+      <p class="fitness__attribution">{{ activities?.attribution ?? 'Powered by Strava' }}</p>
     </template>
 
     <p v-else-if="!error && !loadError" class="fitness__loading">Loading…</p>
@@ -233,6 +255,10 @@ onBeforeUnmount(() => clearInterval(timer))
 .fitness__confirm {
   font-size: 0.85rem;
   color: var(--color-text-secondary);
+}
+
+.fitness__sport-filter {
+  margin-bottom: 16px;
 }
 
 .fitness__overview {

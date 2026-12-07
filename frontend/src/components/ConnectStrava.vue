@@ -2,7 +2,7 @@
 import { Icon } from '@teeetime/teaz-pro-ui'
 
 defineProps<{
-  /** Local dev: the backend makes up runs instead of asking Strava. */
+  /** Local dev: the backend makes up activities instead of asking Strava. */
   sample: boolean
   busy: boolean
 }>()
@@ -17,11 +17,11 @@ defineEmits<{ connect: [] }>()
       Connect Strava
     </h1>
     <p class="connect__text">
-      Fitness shows your latest runs and your weekly distance from Strava, here and in Portal. Strava asks
-      you to allow read access to your activities; rides and other sports are left out.
+      Fitness shows your latest activity and your weekly totals from Strava, here and in Portal —
+      running, cycling and climbing today, with more sports planned.
     </p>
     <p v-if="sample" class="connect__text">
-      No Strava app is configured on this backend, so connecting uses made-up sample runs.
+      No Strava app is configured on this backend, so connecting uses made-up sample activity.
     </p>
     <button type="button" class="btn btn--primary" :disabled="busy" @click="$emit('connect')">
       Connect with Strava

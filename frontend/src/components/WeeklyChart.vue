@@ -1,28 +1,41 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { duration, km, weekLabel } from '@/format'
-import type { WeeklyDistance } from '@/types'
+import type { Week, WeeklyTotals } from '@/types'
 
 const props = defineProps<{
-  weekly: WeeklyDistance
+  weekly: WeeklyTotals
   /** A new range is loading: keep showing the old one, dimmed. */
   loading?: boolean
 }>()
 
 /*
- * One series (kilometers per week), so no legend: the card's title names it.
- * Per the dataviz skill: thin bars (at most 24px) from one baseline, accent
- * fill, hairline gridlines, ticks on clean numbers, one direct label (this
- * week), a hover/focus tooltip per bar with the value first, and a table
- * view. Bars keep square ends: the house rule (no rounded corners) wins over
- * the skill's rounded data-ends here.
+ * One series (distance or duration per week, depending on weekly.primaryMetric
+ * — the backend decides, since that depends on which sports are mixed in, see
+ * ActivityController), so no legend: the card's title names it. Per the
+ * dataviz skill: thin bars (at most 24px) from one baseline, accent fill,
+ * hairline gridlines, ticks on clean numbers, one direct label (this week), a
+ * hover/focus tooltip per bar with the value first, and a table view. Bars
+ * keep square ends: the house rule (no rounded corners) wins over the
+ * skill's rounded data-ends here.
  */
 
 const weeks = computed(() => props.weekly.weeks)
+const isDistance = computed(() => props.weekly.primaryMetric === 'distance')
+
+/** The one number this chart plots for a week: km if primaryMetric is "distance", seconds otherwise. */
+function metricValue(week: Week): number {
+  return isDistance.value ? (week.distanceKm ?? 0) : week.movingTimeSeconds
+}
+
+/** That number, formatted for display. */
+function formatMetric(value: number): string {
+  return isDistance.value ? `${km(value)} km` : duration(value)
+}
 
 // About four gridlines on 1/2/5 steps.
 const scale = computed(() => {
-  const max = Math.max(...weeks.value.map((w) => w.distanceKm), 0)
+  const max = Math.max(...weeks.value.map(metricValue), 0)
   if (max === 0) return { top: 10, ticks: [0, 5, 10] }
   const rough = max / 4
   const magnitude = 10 ** Math.floor(Math.log10(rough))
@@ -55,7 +68,7 @@ function isCurrent(index: number): boolean {
 function description(index: number): string {
   const w = weeks.value[index]!
   const when = isCurrent(index) ? 'This week so far' : `Week of ${weekLabel(w.weekStart)}`
-  return `${when}: ${km(w.distanceKm)} km, ${w.runs} ${w.runs === 1 ? 'run' : 'runs'}`
+  return `${when}: ${formatMetric(metricValue(w))}, ${w.count} ${w.count === 1 ? 'activity' : 'activities'}`
 }
 
 const active = ref<number | null>(null)
@@ -95,9 +108,13 @@ function toggle(index: number): void {
           @blur="active = null"
           @click="toggle(i)"
         >
-          <div class="chart__bar" :style="{ height: percent(week.distanceKm) }" />
-          <span v-if="isCurrent(i) && active === null" class="chart__value" :style="{ bottom: percent(week.distanceKm) }">
-            {{ km(week.distanceKm) }}
+          <div class="chart__bar" :style="{ height: percent(metricValue(week)) }" />
+          <span
+            v-if="isCurrent(i) && active === null"
+            class="chart__value"
+            :style="{ bottom: percent(metricValue(week)) }"
+          >
+            {{ formatMetric(metricValue(week)) }}
           </span>
 
           <div
@@ -107,11 +124,14 @@ function toggle(index: number): void {
               'chart__tooltip--start': i < weeks.length / 4,
               'chart__tooltip--end': i >= (weeks.length * 3) / 4,
             }"
-            :style="{ bottom: percent(week.distanceKm) }"
+            :style="{ bottom: percent(metricValue(week)) }"
             role="presentation"
           >
-            <strong class="chart__tooltip-value">{{ km(week.distanceKm) }} km</strong>
-            <span>{{ week.runs }} {{ week.runs === 1 ? 'run' : 'runs' }} · {{ duration(week.movingTimeSeconds) }}</span>
+            <strong class="chart__tooltip-value">{{ formatMetric(metricValue(week)) }}</strong>
+            <span>
+              {{ week.count }} {{ week.count === 1 ? 'activity' : 'activities' }}
+              <template v-if="isDistance"> · {{ duration(week.movingTimeSeconds) }}</template>
+            </span>
             <span>{{ isCurrent(i) ? 'This week so far' : `Week of ${weekLabel(week.weekStart)}` }}</span>
           </div>
         </div>
@@ -125,9 +145,11 @@ function toggle(index: number): void {
     </div>
 
     <figcaption class="chart__caption">
-      <span>This week <strong>{{ km(weekly.thisWeekKm) }} km</strong></span>
-      <span>Last week <strong>{{ km(weekly.lastWeekKm) }} km</strong></span>
-      <span v-if="weekly.averageKm !== null">Average <strong>{{ km(weekly.averageKm) }} km</strong></span>
+      <span>This week <strong>{{ formatMetric(isDistance ? (weekly.thisWeekKm ?? 0) : weekly.thisWeekSeconds) }}</strong></span>
+      <span>Last week <strong>{{ formatMetric(isDistance ? (weekly.lastWeekKm ?? 0) : weekly.lastWeekSeconds) }}</strong></span>
+      <span v-if="weekly.averageSeconds !== null">
+        Average <strong>{{ formatMetric(isDistance ? (weekly.averageKm ?? 0) : weekly.averageSeconds) }}</strong>
+      </span>
     </figcaption>
 
     <details class="chart__table">
@@ -136,17 +158,17 @@ function toggle(index: number): void {
         <thead>
           <tr>
             <th scope="col">Week of</th>
-            <th scope="col" class="num">Distance</th>
-            <th scope="col" class="num">Runs</th>
-            <th scope="col" class="num">Time</th>
+            <th scope="col" class="num">{{ isDistance ? 'Distance' : 'Duration' }}</th>
+            <th scope="col" class="num">Activities</th>
+            <th v-if="isDistance" scope="col" class="num">Time</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="week in [...weeks].reverse()" :key="week.weekStart">
             <td>{{ weekLabel(week.weekStart) }}</td>
-            <td class="num">{{ km(week.distanceKm) }} km</td>
-            <td class="num">{{ week.runs }}</td>
-            <td class="num">{{ duration(week.movingTimeSeconds) }}</td>
+            <td class="num">{{ formatMetric(metricValue(week)) }}</td>
+            <td class="num">{{ week.count }}</td>
+            <td v-if="isDistance" class="num">{{ duration(week.movingTimeSeconds) }}</td>
           </tr>
         </tbody>
       </table>

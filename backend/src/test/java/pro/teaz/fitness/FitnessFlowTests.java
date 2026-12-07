@@ -32,8 +32,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Linking Strava, syncing, the run list and the two tile endpoints, against
- * {@link FakeStrava}, with the real prod security and a fixed clock:
+ * Linking Strava, syncing, the activity list and the two tile endpoints,
+ * against {@link FakeStrava}, with the real prod security and a fixed clock:
  * Wednesday 2026-10-21, 12:00 in Berlin.
  */
 @SpringBootTest
@@ -59,7 +59,7 @@ class FitnessFlowTests {
 
 	@BeforeEach
 	void reset() {
-		jdbc.sql("DELETE FROM run_activity").update();
+		jdbc.sql("DELETE FROM activity").update();
 		jdbc.sql("DELETE FROM strava_connection").update();
 		strava.reset();
 		clock.set(LocalDateTime.of(2026, 10, 21, 12, 0));
@@ -92,33 +92,42 @@ class FitnessFlowTests {
 		return body(callback(userId, code, startConnect(userId), "read,activity:read_all"));
 	}
 
-	private static List<Long> ids(JsonNode runs) {
+	private static List<Long> ids(JsonNode activities) {
 		List<Long> ids = new ArrayList<>();
-		runs.forEach(run -> ids.add(run.path("id").asLong()));
+		activities.forEach(activity -> ids.add(activity.path("id").asLong()));
 		return ids;
+	}
+
+	private static JsonNode sport(JsonNode sports, String id) {
+		for (JsonNode sport : sports) {
+			if (sport.path("id").asString().equals(id)) return sport;
+		}
+		throw new AssertionError("No sport with id " + id + " in " + sports);
 	}
 
 	@Test
 	void withoutStravaEverythingIsEmpty() throws Exception {
 		assertThat(read("/api/strava/connection", "a").path("connected").asBoolean()).isFalse();
 
-		JsonNode latest = read("/api/runs/latest", "a");
+		JsonNode latest = read("/api/activities/latest", "a");
 		assertThat(latest.path("connected").asBoolean()).isFalse();
-		assertThat(latest.path("run").isNull()).isTrue();
+		assertThat(latest.path("activity").isNull()).isTrue();
 		assertThat(latest.path("attribution").asString()).isEqualTo("Powered by Strava");
 
-		JsonNode weekly = read("/api/runs/weekly", "a");
+		JsonNode weekly = read("/api/activities/weekly", "a");
 		assertThat(weekly.path("weeks").size()).isEqualTo(12);
 		assertThat(weekly.path("weeks").get(11).path("weekStart").asString()).isEqualTo("2026-10-19");
-		assertThat(weekly.path("thisWeekKm").asDouble()).isZero();
+		assertThat(weekly.path("thisWeekSeconds").asInt()).isZero();
 	}
 
 	@Test
-	void connectingSyncsOnlyRuns() throws Exception {
+	void connectingSyncsEverySupportedSportButDropsUnknownOnes() throws Exception {
 		strava.activities.add(FakeStrava.run(101, LocalDateTime.of(2026, 10, 20, 7, 0), 10.0));
 		strava.activities.add(FakeStrava.activity(102, "Ride", LocalDateTime.of(2026, 10, 19, 17, 0), TestClock.BERLIN, 40, 5400));
 		strava.activities.add(FakeStrava.activity(103, "TrailRun", LocalDateTime.of(2026, 10, 18, 9, 0), TestClock.BERLIN, 21.1, 7600));
-		strava.activities.add(FakeStrava.run(104, LocalDateTime.of(2026, 10, 12, 18, 30), 5.0));
+		strava.activities.add(FakeStrava.activity(104, "RockClimbing", LocalDateTime.of(2026, 10, 17, 19, 0), TestClock.BERLIN, 0, 4500));
+		strava.activities.add(FakeStrava.activity(105, "Swim", LocalDateTime.of(2026, 10, 16, 7, 0), TestClock.BERLIN, 2, 1800));
+		strava.activities.add(FakeStrava.run(106, LocalDateTime.of(2026, 10, 12, 18, 30), 5.0));
 
 		JsonNode status = connect("a", "athlete-7");
 		assertThat(status.path("connected").asBoolean()).isTrue();
@@ -130,22 +139,72 @@ class FitnessFlowTests {
 		assertThat(strava.fetchedFrom.getFirst().atZone(TestClock.BERLIN).toLocalDateTime())
 				.isEqualTo(LocalDateTime.of(2025, 10, 20, 0, 0));
 
-		assertThat(ids(read("/api/runs", "a").path("runs"))).containsExactly(101L, 103L, 104L);
+		// Every tracked sport, newest first; the untracked Swim is dropped.
+		assertThat(ids(read("/api/activities", "a").path("activities"))).containsExactly(101L, 102L, 103L, 104L, 106L);
+		assertThat(ids(read("/api/activities/running", "a").path("activities"))).containsExactly(101L, 103L, 106L);
+		assertThat(ids(read("/api/activities/cycling", "a").path("activities"))).containsExactly(102L);
+		assertThat(ids(read("/api/activities/climbing", "a").path("activities"))).containsExactly(104L);
 
-		JsonNode latest = read("/api/runs/latest", "a");
+		JsonNode latest = read("/api/activities/running/latest", "a");
 		assertThat(latest.path("connected").asBoolean()).isTrue();
-		JsonNode run = latest.path("run");
-		assertThat(run.path("id").asLong()).isEqualTo(101);
-		assertThat(run.path("sportType").asString()).isEqualTo("Run");
-		assertThat(run.path("startTime").asString()).isEqualTo("2026-10-20T07:00:00+02:00");
-		assertThat(run.path("distanceKm").asDouble()).isEqualTo(10.0);
-		assertThat(run.path("movingTimeSeconds").asInt()).isEqualTo(3000);
-		assertThat(run.path("paceSecondsPerKm").asInt()).isEqualTo(300);
-		assertThat(run.path("stravaUrl").asString()).isEqualTo("https://www.strava.com/activities/101");
+		JsonNode activity = latest.path("activity");
+		assertThat(activity.path("id").asLong()).isEqualTo(101);
+		assertThat(activity.path("sportType").asString()).isEqualTo("Run");
+		assertThat(activity.path("sportFamily").asString()).isEqualTo("running");
+		assertThat(activity.path("startTime").asString()).isEqualTo("2026-10-20T07:00:00+02:00");
+		assertThat(activity.path("distanceKm").asDouble()).isEqualTo(10.0);
+		assertThat(activity.path("movingTimeSeconds").asInt()).isEqualTo(3000);
+		assertThat(activity.path("paceSecondsPerKm").asInt()).isEqualTo(300);
+		assertThat(activity.path("stravaUrl").asString()).isEqualTo("https://www.strava.com/activities/101");
+
+		// Climbing has no useful distance/pace.
+		JsonNode climb = read("/api/activities/climbing/latest", "a").path("activity");
+		assertThat(climb.path("id").asLong()).isEqualTo(104);
+		assertThat(climb.path("sportFamily").asString()).isEqualTo("climbing");
+		assertThat(climb.path("paceSecondsPerKm").isNull()).isTrue();
 
 		// Another user sees none of it.
-		assertThat(read("/api/runs", "b").path("runs").size()).isZero();
-		assertThat(read("/api/runs/latest", "b").path("run").isNull()).isTrue();
+		assertThat(read("/api/activities", "b").path("activities").size()).isZero();
+		assertThat(read("/api/activities/running/latest", "b").path("activity").isNull()).isTrue();
+	}
+
+	@Test
+	void sportsRegistryListsTheThreeFamilies() throws Exception {
+		JsonNode sports = read("/api/activities/sports", "a");
+		assertThat(sports.size()).isEqualTo(3);
+
+		JsonNode running = sport(sports, "running");
+		assertThat(running.path("label").asString()).isEqualTo("Running");
+		assertThat(running.path("icon").asString()).isEqualTo("run");
+		assertThat(running.path("stats").path("distance").asBoolean()).isTrue();
+
+		JsonNode climbing = sport(sports, "climbing");
+		assertThat(climbing.path("icon").asString()).isEqualTo("stone");
+		assertThat(climbing.path("stats").path("distance").asBoolean()).isFalse();
+		assertThat(climbing.path("stats").path("heartrate").asBoolean()).isTrue();
+	}
+
+	@Test
+	void weeklyTotalsSwitchMetricBySport() throws Exception {
+		// Both in the current week (Monday 19 Oct), before "now" (Wed 21 Oct, noon).
+		strava.activities.add(FakeStrava.run(1, LocalDateTime.of(2026, 10, 20, 7, 0), 10));
+		strava.activities.add(FakeStrava.activity(2, "RockClimbing", LocalDateTime.of(2026, 10, 19, 19, 0), TestClock.BERLIN, 0, 4500));
+		connect("a", "athlete-7");
+
+		JsonNode runningWeekly = read("/api/activities/running/weekly?weeks=1", "a");
+		assertThat(runningWeekly.path("primaryMetric").asString()).isEqualTo("distance");
+		assertThat(runningWeekly.path("thisWeekKm").asDouble()).isEqualTo(10.0);
+		assertThat(runningWeekly.path("thisWeekSeconds").asInt()).isEqualTo(3000);
+
+		JsonNode climbingWeekly = read("/api/activities/climbing/weekly?weeks=1", "a");
+		assertThat(climbingWeekly.path("primaryMetric").asString()).isEqualTo("duration");
+		assertThat(climbingWeekly.path("thisWeekKm").isNull()).isTrue();
+		assertThat(climbingWeekly.path("thisWeekSeconds").asInt()).isEqualTo(4500);
+
+		JsonNode allWeekly = read("/api/activities/weekly?weeks=1", "a");
+		assertThat(allWeekly.path("primaryMetric").asString()).isEqualTo("duration");
+		assertThat(allWeekly.path("thisWeekKm").isNull()).isTrue();
+		assertThat(allWeekly.path("thisWeekSeconds").asInt()).isEqualTo(7500);
 	}
 
 	@Test
@@ -162,21 +221,21 @@ class FitnessFlowTests {
 		strava.activities.add(FakeStrava.run(6, LocalDateTime.of(2026, 10, 4, 10, 0), 30));
 		connect("a", "athlete-7");
 
-		JsonNode weekly = read("/api/runs/weekly?weeks=3", "a");
+		JsonNode weekly = read("/api/activities/running/weekly?weeks=3", "a");
 		JsonNode weeks = weekly.path("weeks");
 		assertThat(weeks.size()).isEqualTo(3);
 		assertThat(weeks.get(0).path("weekStart").asString()).isEqualTo("2026-10-05");
 		assertThat(weeks.get(0).path("distanceKm").asDouble()).isEqualTo(8.0);
 		assertThat(weeks.get(1).path("weekStart").asString()).isEqualTo("2026-10-12");
 		assertThat(weeks.get(1).path("distanceKm").asDouble()).isEqualTo(20.0);
-		assertThat(weeks.get(1).path("runs").asInt()).isEqualTo(3);
+		assertThat(weeks.get(1).path("count").asInt()).isEqualTo(3);
 		assertThat(weeks.get(2).path("weekStart").asString()).isEqualTo("2026-10-19");
 		assertThat(weeks.get(2).path("distanceKm").asDouble()).isEqualTo(7.0);
 		assertThat(weekly.path("thisWeekKm").asDouble()).isEqualTo(7.0);
 		assertThat(weekly.path("lastWeekKm").asDouble()).isEqualTo(20.0);
 		assertThat(weekly.path("averageKm").asDouble()).isEqualTo(14.0);
 
-		JsonNode one = read("/api/runs/weekly?weeks=1", "a");
+		JsonNode one = read("/api/activities/running/weekly?weeks=1", "a");
 		assertThat(one.path("weeks").size()).isEqualTo(1);
 		assertThat(one.path("averageKm").isNull()).isTrue();
 	}
@@ -200,10 +259,10 @@ class FitnessFlowTests {
 		assertThat(strava.fetchedFrom.getLast().atZone(TestClock.BERLIN).toLocalDateTime())
 				.isEqualTo(LocalDateTime.of(2026, 10, 7, 12, 0));
 
-		JsonNode runs = read("/api/runs", "a").path("runs");
-		// Run 3 is gone, run 2 is updated, run 1 is outside the window and stays.
-		assertThat(ids(runs)).containsExactly(4L, 2L, 1L);
-		assertThat(runs.get(1).path("distanceKm").asDouble()).isEqualTo(16.0);
+		JsonNode activities = read("/api/activities", "a").path("activities");
+		// Activity 3 is gone, activity 2 is updated, activity 1 is outside the window and stays.
+		assertThat(ids(activities)).containsExactly(4L, 2L, 1L);
+		assertThat(activities.get(1).path("distanceKm").asDouble()).isEqualTo(16.0);
 	}
 
 	@Test
@@ -218,7 +277,7 @@ class FitnessFlowTests {
 	}
 
 	@Test
-	void revokedAccessDeletesLinkAndRuns() throws Exception {
+	void revokedAccessDeletesLinkAndActivities() throws Exception {
 		strava.activities.add(FakeStrava.run(1, LocalDateTime.of(2026, 10, 20, 7, 0), 8));
 		connect("a", "athlete-7");
 		strava.revoked = true;
@@ -226,7 +285,7 @@ class FitnessFlowTests {
 
 		mvc.perform(post("/api/strava/sync").with(user("a"))).andExpect(status().isConflict());
 		assertThat(read("/api/strava/connection", "a").path("connected").asBoolean()).isFalse();
-		assertThat(read("/api/runs", "a").path("runs").size()).isZero();
+		assertThat(read("/api/activities", "a").path("activities").size()).isZero();
 	}
 
 	@Test
@@ -255,13 +314,13 @@ class FitnessFlowTests {
 	}
 
 	@Test
-	void disconnectRevokesAccessAndDeletesRuns() throws Exception {
+	void disconnectRevokesAccessAndDeletesActivities() throws Exception {
 		strava.activities.add(FakeStrava.run(1, LocalDateTime.of(2026, 10, 20, 7, 0), 8));
 		connect("a", "athlete-7");
 
 		mvc.perform(delete("/api/strava/connection").with(user("a"))).andExpect(status().isNoContent());
 		assertThat(strava.deauthorizations).isEqualTo(1);
 		assertThat(read("/api/strava/connection", "a").path("connected").asBoolean()).isFalse();
-		assertThat(read("/api/runs", "a").path("runs").size()).isZero();
+		assertThat(read("/api/activities", "a").path("activities").size()).isZero();
 	}
 }

@@ -18,9 +18,10 @@ import pro.teaz.fitness.FitnessProperties;
 /**
  * Production security: every request needs a valid Keycloak access token
  * (Bearer JWT) issued by the realm configured in application-prod.properties.
- * No role needed: every Teaz user may use Fitness. {@code /api/runs/latest}
- * and {@code /api/runs/weekly} are also readable cross-origin from the apps
- * in {@code fitness.cors.allowed-origins} (tiles in Portal), with the same rules.
+ * No role needed: every Teaz user may use Fitness. {@code
+ * /api/activities/running/latest} and {@code /api/activities/running/weekly}
+ * are also readable cross-origin from the apps in {@code
+ * fitness.cors.allowed-origins} (tiles in Portal), with the same rules.
  */
 @Configuration
 @Profile("prod")
@@ -46,8 +47,8 @@ public class SecurityConfig {
 		tiles.setAllowedHeaders(List.of("Authorization"));
 
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-		source.registerCorsConfiguration("/api/runs/latest", tiles);
-		source.registerCorsConfiguration("/api/runs/weekly", tiles);
+		source.registerCorsConfiguration("/api/activities/running/latest", tiles);
+		source.registerCorsConfiguration("/api/activities/running/weekly", tiles);
 		return source;
 	}
 }

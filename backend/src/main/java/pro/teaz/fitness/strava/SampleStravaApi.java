@@ -18,9 +18,9 @@ import java.util.SplittableRandom;
  * Local-dev stand-in for {@link HttpStravaApi}, used when no Strava client id
  * is configured: offline, like the mock auth. "Authorizing" sends the browser
  * straight back to the callback, and the athlete runs three to four times a
- * week (easy runs, intervals, a long run on Sundays, now and then a ride
- * that isn't a run), made up from the date, so every sync sees the same
- * activities.
+ * week (easy runs, intervals, a long run on Sundays, Saturdays usually a
+ * trail run but sometimes a ride or a climbing session instead), made up
+ * from the date, so every sync sees the same activities.
  */
 class SampleStravaApi implements StravaApi {
 
@@ -100,10 +100,11 @@ class SampleStravaApi implements StravaApi {
 				start = LocalTime.of(18, 0);
 			}
 			case SATURDAY -> {
-				boolean ride = random.nextInt(4) == 0;
-				name = ride ? "Afternoon Ride" : "Morning Run";
-				sport = ride ? "Ride" : "TrailRun";
-				km = ride ? 30 + random.nextDouble() * 20 : 5 + random.nextDouble() * 4;
+				// Mostly a trail run, sometimes a ride, now and then a climbing session.
+				int kind = random.nextInt(8);
+				name = kind == 0 ? "Afternoon Ride" : kind == 1 ? "Bouldering" : "Morning Run";
+				sport = kind == 0 ? "Ride" : kind == 1 ? "RockClimbing" : "TrailRun";
+				km = kind == 0 ? 30 + random.nextDouble() * 20 : kind == 1 ? 0 : 5 + random.nextDouble() * 4;
 				start = LocalTime.of(9, 15);
 			}
 			case SUNDAY -> {
@@ -118,9 +119,11 @@ class SampleStravaApi implements StravaApi {
 		// Skips about one in seven, so weeks differ.
 		if (random.nextInt(7) == 0) return null;
 
+		boolean climbing = sport.equals("RockClimbing");
 		double meters = Math.round(km * 1000);
 		double secondsPerKm = sport.equals("Ride") ? 120 : 300 + random.nextInt(60) - (name.equals("Intervals") ? 25 : 0);
-		int moving = (int) Math.round(meters / 1000 * secondsPerKm);
+		// Climbing has no distance to pace off: a session length instead (60-90 min).
+		int moving = climbing ? 3600 + random.nextInt(1800) : (int) Math.round(meters / 1000 * secondsPerKm);
 		LocalDateTime local = day.atTime(start);
 		return new Activity(
 				day.toEpochDay() * 10 + 1,
@@ -131,7 +134,7 @@ class SampleStravaApi implements StravaApi {
 				meters,
 				moving,
 				moving + random.nextInt(240),
-				(double) Math.round(km * (5 + random.nextInt(10))),
+				climbing ? null : (double) Math.round(km * (5 + random.nextInt(10))),
 				sport.equals("Ride") ? null : (double) (138 + random.nextInt(25)));
 	}
 }

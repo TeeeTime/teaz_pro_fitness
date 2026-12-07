@@ -48,9 +48,3 @@ export function pace(secondsPerKm: number | null): string {
   if (secondsPerKm === null) return '–'
   return `${Math.floor(secondsPerKm / 60)}:${String(secondsPerKm % 60).padStart(2, '0')} /km`
 }
-
-export const SPORT_LABELS: Record<string, string> = {
-  Run: 'Run',
-  TrailRun: 'Trail run',
-  VirtualRun: 'Virtual run',
-}
